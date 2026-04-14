@@ -2,9 +2,11 @@ import logging
 import os
 
 import nltk
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+load_dotenv()
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 # Keep startup logs focused on actionable errors.
 logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
@@ -16,9 +18,16 @@ from routers.analyze import embedder, nli_classifier
 
 app = FastAPI(title="Hallucination Hunter API")
 
+cors_origins = [
+    origin.strip()
+    for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=cors_origins,
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
