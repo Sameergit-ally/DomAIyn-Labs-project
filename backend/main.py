@@ -1,0 +1,48 @@
+import logging
+import os
+
+import nltk
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+# Keep startup logs focused on actionable errors.
+logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+logging.getLogger("sentence_transformers").setLevel(logging.ERROR)
+logging.getLogger("transformers").setLevel(logging.ERROR)
+
+from routers.analyze import router as analyze_router
+from routers.analyze import embedder, nli_classifier
+
+app = FastAPI(title="Hallucination Hunter API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(analyze_router, prefix="/api")
+
+
+@app.get("/")
+def health_check() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.on_event("startup")
+def preload_models() -> None:
+    # Ensure sentence tokenizer resources exist across newer NLTK versions.
+    nltk.download("punkt", quiet=True)
+    nltk.download("punkt_tab", quiet=True)
+    # Touch both singleton-backed models so they are loaded before first request.
+    _ = nli_classifier.model
+    _ = embedder.model
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run("main:app", host="0.0.0.0", port=8001, reload=False)
