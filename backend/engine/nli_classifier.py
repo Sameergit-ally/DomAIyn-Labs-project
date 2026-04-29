@@ -2,29 +2,58 @@ from __future__ import annotations
 
 from typing import Any
 
-import nltk
 import numpy as np
+from nltk.tokenize import PunktSentenceTokenizer
 from sentence_transformers import CrossEncoder
 
 
 class NLIClassifier:
     def __init__(self) -> None:
-        self.model = CrossEncoder("cross-encoder/nli-deberta-v3-small")
+        self.model_name = "cross-encoder/nli-deberta-v3-small"
+        self.model = CrossEncoder(self.model_name)
         # For this model family the output order is:
         # [contradiction, entailment, neutral]
         self.label_map = {0: "contradiction", 1: "entailment", 2: "neutral"}
+        self._sentence_tokenizer = PunktSentenceTokenizer()
+
+    @staticmethod
+    def _compute_severity_score(
+        sentence_results: list[dict[str, Any]], total_sentences: int
+    ) -> int:
+        if total_sentences == 0:
+            return 0
+
+        weighted_contradiction = float(
+            np.mean([item["contradiction_score"] for item in sentence_results])
+        )
+        hallucinated_ratio = float(
+            sum(1 for item in sentence_results if item["label"] == "HALLUCINATED")
+            / total_sentences
+        )
+        uncertain_ratio = float(
+            sum(1 for item in sentence_results if item["label"] == "UNCERTAIN")
+            / total_sentences
+        )
+
+        severity = (
+            70.0 * weighted_contradiction
+            + 20.0 * hallucinated_ratio
+            + 10.0 * uncertain_ratio
+        )
+        return int(round(min(100.0, max(0.0, severity))))
 
     def analyze(self, source_text: str, response_text: str) -> dict[str, Any]:
-        response_sentences = [
-            sentence.strip()
-            for sentence in nltk.sent_tokenize(response_text)
-            if len(sentence.strip()) >= 10
-        ]
+        tokenized_sentences = list(self._sentence_tokenizer.span_tokenize(response_text))
+        response_sentence_spans = []
+        for start, end in tokenized_sentences:
+            sentence = response_text[start:end].strip()
+            if len(sentence) >= 10:
+                response_sentence_spans.append((sentence, start, end))
 
         sentence_results: list[dict[str, Any]] = []
         confidences: list[float] = []
 
-        for sentence in response_sentences:
+        for sentence, start, end in response_sentence_spans:
             scores = self.model.predict([(source_text, sentence)], apply_softmax=True)[0]
             contradiction_score = float(scores[0])
             entailment_score = float(scores[1])
@@ -47,6 +76,8 @@ class NLIClassifier:
                     "entailment_score": entailment_score,
                     "contradiction_score": contradiction_score,
                     "neutral_score": neutral_score,
+                    "start": start,
+                    "end": end,
                 }
             )
 
@@ -69,10 +100,12 @@ class NLIClassifier:
             verdict = "FAITHFUL"
 
         confidence = float(np.mean(confidences)) if confidences else 0.0
+        severity_score = self._compute_severity_score(sentence_results, total)
 
         return {
             "verdict": verdict,
             "confidence": confidence,
+            "severity_score": severity_score,
             "sentence_results": sentence_results,
             "stats": {
                 "total": total,

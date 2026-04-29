@@ -16,7 +16,15 @@ logging.getLogger("transformers").setLevel(logging.ERROR)
 from routers.analyze import router as analyze_router
 from routers.analyze import embedder, nli_classifier
 
-app = FastAPI(title="Hallucination Hunter API")
+app = FastAPI(
+    title="Hallucination Hunter API",
+    description=(
+        "Analyze model outputs against source text using local/open-source models. "
+        "Includes sentence-level NLI verdicts, severity scoring, heatmap similarity, "
+        "attribution spans, input caching, batch analysis, and model metadata."
+    ),
+    version="1.1.0",
+)
 
 cors_origins = [
     origin.strip()
